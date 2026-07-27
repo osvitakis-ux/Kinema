@@ -53,9 +53,9 @@
   .dot.live{background:var(--good);box-shadow:0 0 10px var(--good)}
 
   .stage{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#05070b;aspect-ratio:4/3;box-shadow:0 30px 80px -40px rgba(0,0,0,.9)}
-  .mirror{position:absolute;inset:0;transform:scaleX(-1)}
+  .mirror{position:absolute;inset:0}
   .mirror video,.mirror canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-  #video{opacity:.9}
+  #video{opacity:.9;transform:scaleX(-1)}
 
   .overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:radial-gradient(circle at 50% 40%,rgba(11,14,20,.55),rgba(5,7,11,.92));backdrop-filter:blur(2px)}
   .overlay.hidden{display:none}
@@ -211,6 +211,7 @@
         <div class="mirror">
           <video id="video" playsinline muted></video>
           <canvas id="draw"></canvas>
+          <canvas id="shapes"></canvas>
           <canvas id="hud"></canvas>
         </div>
         <div class="mode-badge" id="modeBadge" data-mode="idle"><span class="glyph" id="modeGlyph">•</span><span id="modeText">очікування</span></div>
@@ -252,7 +253,7 @@
           <div class="ctl-row"><label for="sens">Чутливість щипка</label><span class="num" id="sensNum">0.33</span></div>
           <input type="range" id="sens" min="0.20" max="0.55" step="0.01" value="0.33" />
           <button class="draw-voice-btn" id="drawVoiceBtn">🎙 Малювати голосом</button>
-          <div class="vstate" id="drawVstate">Скажи: «намалюй трикутник», «коло», «стрілка», «квадрат»…</div>
+          <div class="vstate" id="drawVstate">Кажи: «куб», «піраміда», «трикутник» · «поверни на 30» · «познач вершини» · «виділи сторону а бе» · «очисти»
           <button class="clear-btn" id="clearBtn">Очистити полотно</button>
           <button class="solve-draw-btn" id="solveDrawBtn">🧮 Розв'язати написане</button>
         </div>
@@ -346,6 +347,7 @@ const CFG = { MAXV:1800, PEN_WIDTH:4, ERASE_RADIUS:32, PINCH_EXIT_PAD:0.12, EURO
 
 const video=$('video'), drawCanvas=$('draw'), drawCtx=drawCanvas.getContext('2d');
 const hudCanvas=$('hud'), hudCtx=hudCanvas.getContext('2d');
+const shapeCanvas=$('shapes'), shapeCtx=shapeCanvas.getContext('2d');
 const chartCanvas=$('chart'), chartCtx=chartCanvas.getContext('2d');
 const stage=$('stage'), startOverlay=$('startOverlay'), startBtn=$('startBtn'), startTitle=$('startTitle'), startDesc=$('startDesc');
 const errOverlay=$('errOverlay'), errTitle=$('errTitle'), errDesc=$('errDesc'), retryBtn=$('retryBtn');
@@ -398,8 +400,8 @@ async function startCamera(){
     video.srcObject=stream; await video.play();
     const s=stream.getVideoTracks()[0].getSettings();
     W=s.width||video.videoWidth||1280; H=s.height||video.videoHeight||720;
-    drawCanvas.width=W; drawCanvas.height=H; hudCanvas.width=W; hudCanvas.height=H;
-    stage.style.aspectRatio=`${W} / ${H}`; sizeChart();
+    drawCanvas.width=W; drawCanvas.height=H; hudCanvas.width=W; hudCanvas.height=H; shapeCanvas.width=W; shapeCanvas.height=H;
+    stage.style.aspectRatio=`${W} / ${H}`; sizeChart(); renderShapes();
     startOverlay.classList.add('hidden');
     cameraReady=true; running=true; startLoop();
   }catch(e){
@@ -442,7 +444,7 @@ function process(results, now){
   handStat.textContent='відстежую'; handDot.classList.add('live');
   const lm=hands[0];
 
-  const rawX=lm[8].x*W, rawY=lm[8].y*H;
+  const rawX=(1-lm[8].x)*W, rawY=lm[8].y*H;
   const px=fx.filter(rawX,dt), py=fy.filter(rawY,dt); const pt={x:px,y:py};
   handVisible=true; lastCursor=pt;
   let speed=0; if(prevPt) speed=dist(pt,prevPt)/Math.max(dt,1e-3); prevPt=pt; pushSpeed(speed);
@@ -480,9 +482,9 @@ function pushSpeed(v){ speeds.push(v); if(speeds.length>CFG.SAMPLES) speeds.shif
 
 function drawSkeleton(lm){
   hudCtx.save(); hudCtx.strokeStyle='rgba(150,170,200,0.35)'; hudCtx.lineWidth=2;
-  for(const [a,b] of HAND_CONNECTIONS){ hudCtx.beginPath(); hudCtx.moveTo(lm[a].x*W,lm[a].y*H); hudCtx.lineTo(lm[b].x*W,lm[b].y*H); hudCtx.stroke(); }
+  for(const [a,b] of HAND_CONNECTIONS){ hudCtx.beginPath(); hudCtx.moveTo((1-lm[a].x)*W,lm[a].y*H); hudCtx.lineTo((1-lm[b].x)*W,lm[b].y*H); hudCtx.stroke(); }
   hudCtx.fillStyle='rgba(180,200,230,0.5)';
-  for(const p of lm){ hudCtx.beginPath(); hudCtx.arc(p.x*W,p.y*H,3,0,Math.PI*2); hudCtx.fill(); }
+  for(const p of lm){ hudCtx.beginPath(); hudCtx.arc((1-p.x)*W,p.y*H,3,0,Math.PI*2); hudCtx.fill(); }
   hudCtx.restore();
 }
 function drawCursor(pt,mode,speed){
@@ -511,56 +513,272 @@ function drawChart(){
 }
 
 sens.addEventListener('input',()=>{ sensNum.textContent=parseFloat(sens.value).toFixed(2); });
-clearBtn.addEventListener('click',()=> drawCtx.clearRect(0,0,W,H));
+clearBtn.addEventListener('click',()=>{ drawCtx.clearRect(0,0,W,H); shapes=[]; activeShape=null; renderShapes(); });
 startBtn.addEventListener('click', startCamera);
 retryBtn.addEventListener('click',()=>{ errOverlay.classList.add('hidden'); startOverlay.classList.remove('hidden'); if(!handLandmarker) loadModel(); });
 
 let toastTimer=null;
 function toast(msg){ drawToast.textContent=msg; drawToast.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>drawToast.classList.remove('show'),2600); }
 
-/* ---- voice-drawn shapes (placed at the fingertip if a hand is visible, else centre) ---- */
+/* =====================================================================
+   VOICE-DRAWN SHAPES — object model (2D polygons + 3D solids)
+   2D shapes and 3D solids share verts + edges, so vertex labelling and
+   side/edge highlighting work for both. Solids project a rotatable wireframe.
+   ===================================================================== */
+let shapes=[], activeShape=null, shapeSeq=0;
+const LETTERS='ABCDEFGHIJKLMNOP';
+const SHAPE_COL='#9fe8ff', HL_COL='#FBBF24';
+
 function shapeCenter(){
   let cx=W/2, cy=H/2;
   if(handVisible&&lastCursor){ cx=lastCursor.x; cy=lastCursor.y; }
-  const s=Math.min(W,H)*0.16;
-  cx=Math.max(s+4,Math.min(W-s-4,cx)); cy=Math.max(s+4,Math.min(H-s-4,cy));
+  const s=Math.min(W,H)*0.15;
+  cx=Math.max(s+30,Math.min(W-s-30,cx)); cy=Math.max(s+30,Math.min(H-s-30,cy));
   return {cx,cy,s};
 }
-function penShape(){ drawCtx.save(); drawCtx.strokeStyle='#9fe8ff'; drawCtx.lineWidth=CFG.PEN_WIDTH; drawCtx.lineCap='round'; drawCtx.lineJoin='round'; drawCtx.shadowColor='#9fe8ff'; drawCtx.shadowBlur=8; }
-function drawTriangle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx,cy-s); drawCtx.lineTo(cx-s,cy+s); drawCtx.lineTo(cx+s,cy+s); drawCtx.closePath(); drawCtx.stroke(); drawCtx.restore(); }
-function drawRightTriangle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy+s); drawCtx.lineTo(cx+s,cy+s); drawCtx.lineTo(cx-s,cy-s); drawCtx.closePath(); drawCtx.stroke(); drawCtx.restore(); }
-function drawSquare(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.strokeRect(cx-s,cy-s,2*s,2*s); drawCtx.restore(); }
-function drawRect(){ const {cx,cy,s}=shapeCenter(); const w=s*1.4,h=s*0.85; penShape(); drawCtx.strokeRect(cx-w,cy-h,2*w,2*h); drawCtx.restore(); }
-function drawCircle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.arc(cx,cy,s,0,Math.PI*2); drawCtx.stroke(); drawCtx.restore(); }
-function drawLine(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy); drawCtx.lineTo(cx+s,cy); drawCtx.stroke(); drawCtx.restore(); }
-function drawArrow(){ const {cx,cy,s}=shapeCenter(); const h=s*0.4; penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy); drawCtx.lineTo(cx+s,cy); drawCtx.moveTo(cx+s,cy); drawCtx.lineTo(cx+s-h,cy-h); drawCtx.moveTo(cx+s,cy); drawCtx.lineTo(cx+s-h,cy+h); drawCtx.stroke(); drawCtx.restore(); }
+function polyPts(n){ const a=[]; for(let k=0;k<n;k++){ const th=-Math.PI/2+k*2*Math.PI/n; a.push([Math.cos(th),Math.sin(th)]); } return a; }
+function ringEdges(n){ const e=[]; for(let i=0;i<n;i++) e.push([i,(i+1)%n]); return e; }
+
+// 2D unit shapes: verts (x,y) + edges
+const P2={
+  triangle:{v:[[0,-1],[-0.87,0.6],[0.87,0.6]],e:ringEdges(3)},
+  'right-triangle':{v:[[-0.9,0.9],[0.9,0.9],[-0.9,-0.9]],e:ringEdges(3)},
+  square:{v:[[-1,-1],[1,-1],[1,1],[-1,1]],e:ringEdges(4)},
+  rectangle:{v:[[-1.35,-0.85],[1.35,-0.85],[1.35,0.85],[-1.35,0.85]],e:ringEdges(4)},
+  rhombus:{v:[[0,-1],[1,0],[0,1],[-1,0]],e:ringEdges(4)},
+  trapezoid:{v:[[-0.55,-0.9],[0.55,-0.9],[1,0.9],[-1,0.9]],e:ringEdges(4)},
+  pentagon:{v:polyPts(5),e:ringEdges(5)},
+  hexagon:{v:polyPts(6),e:ringEdges(6)},
+  line:{v:[[-1,0],[1,0]],e:[[0,1]]},
+  arrow:{v:[[-1,0],[1,0]],e:[[0,1]]},
+};
+P2.star={v:(()=>{const a=[];for(let k=0;k<10;k++){const r=k%2?0.42:1;const th=-Math.PI/2+k*Math.PI/5;a.push([r*Math.cos(th),r*Math.sin(th)]);}return a;})(),e:ringEdges(10)};
+
+// 3D unit solids: verts (x,y,z) + edges
+function boxV(sx,sy,sz){ return [[-sx,-sy,-sz],[sx,-sy,-sz],[sx,sy,-sz],[-sx,sy,-sz],[-sx,-sy,sz],[sx,-sy,sz],[sx,sy,sz],[-sx,sy,sz]]; }
+const BOX_E=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+const P3={
+  cube:{v:boxV(1,1,1),e:BOX_E},
+  box:{v:boxV(1.3,0.8,0.9),e:BOX_E},
+  pyramid:{v:[[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1],[0,-1,0]],e:[[0,1],[1,2],[2,3],[3,0],[0,4],[1,4],[2,4],[3,4]]},
+  tetrahedron:{v:[[0,-1,0],[1,0.7,0.7],[-1,0.7,0.7],[0,0.7,-1]],e:[[0,1],[0,2],[0,3],[1,2],[2,3],[3,1]]},
+  prism:{v:[[0,-1,-1],[0.9,0.6,-1],[-0.9,0.6,-1],[0,-1,1],[0.9,0.6,1],[-0.9,0.6,1]],e:[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3],[1,4],[2,5]]},
+};
+const ROUND=new Set(['sphere','cylinder','cone']);
+const CURVED2D=new Set(['circle','ellipse']);
+const NAMES={triangle:'трикутник','right-triangle':'прямокутний трикутник',square:'квадрат',rectangle:'прямокутник',rhombus:'ромб',trapezoid:'трапеція',pentagon:'п’ятикутник',hexagon:'шестикутник',star:'зірка',line:'лінія',arrow:'стрілка',circle:'коло',ellipse:'еліпс',cube:'куб',box:'паралелепіпед',pyramid:'піраміда',tetrahedron:'тетраедр',prism:'призма',sphere:'сфера',cylinder:'циліндр',cone:'конус'};
+function is3D(t){ return !!P3[t]||ROUND.has(t); }
+
+function makeShape(type){
+  const {cx,cy,s}=shapeCenter();
+  const sh={ id:++shapeSeq, type, cx, cy, s, rot:0, rotX:is3D(type)?-0.5:0, rotY:is3D(type)?-0.62:0, flipX:false, flipY:false, labeled:false, sideLabels:false, highlight:[] };
+  shapes.push(sh); activeShape=sh; recompute(sh); renderShapes();
+  return sh;
+}
+function recompute(sh){
+  const t=sh.type;
+  if(P3[t]){ sh.edges=P3[t].e; sh.verts=P3[t].v.map(v=>project3(v,sh)); }
+  else if(P2[t]){ sh.edges=P2[t].e; sh.verts=P2[t].v.map(p=>trans2(p,sh)); }
+  else { sh.edges=null; sh.verts=null; } // curved outlines: no vertices
+}
+function trans2(p, sh){
+  let x=p[0], y=p[1];
+  if(sh.flipX) x=-x; if(sh.flipY) y=-y;
+  x*=sh.s; y*=sh.s;
+  const c=Math.cos(sh.rot), s=Math.sin(sh.rot);
+  return { x: sh.cx + (x*c - y*s), y: sh.cy + (x*s + y*c) };
+}
+function project3(v, sh){
+  let x=v[0], y=v[1], z=v[2];
+  if(sh.flipX) x=-x; if(sh.flipY) y=-y;
+  x*=sh.s; y*=sh.s; z*=sh.s;
+  const cx1=Math.cos(sh.rotX), sx1=Math.sin(sh.rotX);
+  let y1=y*cx1 - z*sx1, z1=y*sx1 + z*cx1; y=y1; z=z1;
+  const cy1=Math.cos(sh.rotY), sy1=Math.sin(sh.rotY);
+  let x1=x*cy1 + z*sy1, z2=-x*sy1 + z*cy1; x=x1; z=z2;
+  return { x: sh.cx + x, y: sh.cy - y, z };
+}
+
+function renderShapes(){
+  if(!shapeCtx) return;
+  shapeCtx.clearRect(0,0,W,H);
+  for(const sh of shapes) drawShapeObj(sh, sh===activeShape);
+}
+function drawShapeObj(sh, active){
+  shapeCtx.save();
+  shapeCtx.lineWidth=CFG.PEN_WIDTH; shapeCtx.lineCap='round'; shapeCtx.lineJoin='round';
+  shapeCtx.strokeStyle=SHAPE_COL; shapeCtx.shadowColor=SHAPE_COL; shapeCtx.shadowBlur=active?9:4;
+  shapeCtx.globalAlpha=active?1:0.72;
+  if(CURVED2D.has(sh.type)) drawCurved2D(sh);
+  else if(ROUND.has(sh.type)) drawRound3D(sh);
+  else if(sh.type==='arrow') drawArrowObj(sh);
+  else drawEdges(sh);
+  if(sh.verts && sh.highlight.length){
+    shapeCtx.save();
+    shapeCtx.strokeStyle=HL_COL; shapeCtx.shadowColor=HL_COL; shapeCtx.shadowBlur=10; shapeCtx.lineWidth=CFG.PEN_WIDTH+3; shapeCtx.globalAlpha=1;
+    for(const [i,j] of sh.highlight){ const a=sh.verts[i], b=sh.verts[j]; if(a&&b){ shapeCtx.beginPath(); shapeCtx.moveTo(a.x,a.y); shapeCtx.lineTo(b.x,b.y); shapeCtx.stroke(); } }
+    shapeCtx.restore();
+  }
+  shapeCtx.restore();
+  drawLabels(sh);
+}
+function drawEdges(sh){
+  const three=!!P3[sh.type];
+  let avgZ=0; if(three) avgZ=sh.verts.reduce((s,p)=>s+p.z,0)/sh.verts.length;
+  for(const [i,j] of sh.edges){
+    const a=sh.verts[i], b=sh.verts[j]; if(!a||!b) continue;
+    const far = three && ((a.z+b.z)/2) < avgZ-0.001;
+    shapeCtx.save();
+    if(far){ shapeCtx.setLineDash([6,7]); shapeCtx.globalAlpha=(shapeCtx.globalAlpha||1)*0.5; }
+    shapeCtx.beginPath(); shapeCtx.moveTo(a.x,a.y); shapeCtx.lineTo(b.x,b.y); shapeCtx.stroke();
+    shapeCtx.restore();
+  }
+}
+function drawArrowObj(sh){
+  const a=sh.verts[0], b=sh.verts[1];
+  shapeCtx.beginPath(); shapeCtx.moveTo(a.x,a.y); shapeCtx.lineTo(b.x,b.y); shapeCtx.stroke();
+  const ang=Math.atan2(b.y-a.y,b.x-a.x), hl=sh.s*0.4;
+  shapeCtx.beginPath();
+  shapeCtx.moveTo(b.x,b.y); shapeCtx.lineTo(b.x-hl*Math.cos(ang-0.42), b.y-hl*Math.sin(ang-0.42));
+  shapeCtx.moveTo(b.x,b.y); shapeCtx.lineTo(b.x-hl*Math.cos(ang+0.42), b.y-hl*Math.sin(ang+0.42));
+  shapeCtx.stroke();
+}
+function drawCurved2D(sh){
+  shapeCtx.beginPath();
+  if(sh.type==='circle') shapeCtx.arc(sh.cx,sh.cy,sh.s,0,Math.PI*2);
+  else shapeCtx.ellipse(sh.cx,sh.cy,sh.s*1.35,sh.s*0.8,sh.rot,0,Math.PI*2);
+  shapeCtx.stroke();
+}
+function drawRound3D(sh){
+  const s=sh.s;
+  if(sh.type==='sphere'){
+    shapeCtx.beginPath(); shapeCtx.arc(sh.cx,sh.cy,s,0,Math.PI*2); shapeCtx.stroke();
+    shapeCtx.save(); shapeCtx.globalAlpha=(shapeCtx.globalAlpha||1)*0.7;
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,sh.cy,s,s*0.32,0,0,Math.PI*2); shapeCtx.stroke();
+    shapeCtx.restore();
+  } else if(sh.type==='cylinder'){
+    const rw=s*0.85, rh=s*0.28, hh=s;
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,sh.cy-hh,rw,rh,0,0,Math.PI*2); shapeCtx.stroke();
+    shapeCtx.beginPath(); shapeCtx.moveTo(sh.cx-rw,sh.cy-hh); shapeCtx.lineTo(sh.cx-rw,sh.cy+hh); shapeCtx.moveTo(sh.cx+rw,sh.cy-hh); shapeCtx.lineTo(sh.cx+rw,sh.cy+hh); shapeCtx.stroke();
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,sh.cy+hh,rw,rh,0,0,Math.PI,false); shapeCtx.stroke();
+    shapeCtx.save(); shapeCtx.setLineDash([6,7]); shapeCtx.globalAlpha=(shapeCtx.globalAlpha||1)*0.6;
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,sh.cy+hh,rw,rh,0,Math.PI,Math.PI*2,false); shapeCtx.stroke(); shapeCtx.restore();
+  } else {
+    const rw=s*0.85, rh=s*0.28, hh=s, by=sh.cy+hh*0.6, apex={x:sh.cx,y:sh.cy-hh};
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,by,rw,rh,0,0,Math.PI,false); shapeCtx.stroke();
+    shapeCtx.save(); shapeCtx.setLineDash([6,7]); shapeCtx.globalAlpha=(shapeCtx.globalAlpha||1)*0.6;
+    shapeCtx.beginPath(); shapeCtx.ellipse(sh.cx,by,rw,rh,0,Math.PI,Math.PI*2,false); shapeCtx.stroke(); shapeCtx.restore();
+    shapeCtx.beginPath(); shapeCtx.moveTo(sh.cx-rw,by); shapeCtx.lineTo(apex.x,apex.y); shapeCtx.moveTo(sh.cx+rw,by); shapeCtx.lineTo(apex.x,apex.y); shapeCtx.stroke();
+  }
+}
+function centroid(verts){ let x=0,y=0; for(const p of verts){ x+=p.x; y+=p.y; } return {x:x/verts.length, y:y/verts.length}; }
+function drawLabels(sh){
+  if(!sh.verts) return;
+  shapeCtx.save(); shapeCtx.shadowBlur=0; shapeCtx.globalAlpha=1; shapeCtx.textAlign='center'; shapeCtx.textBaseline='middle';
+  const c=centroid(sh.verts);
+  if(sh.labeled){
+    shapeCtx.fillStyle='#EAF6FF'; shapeCtx.font='bold 21px "Space Grotesk", sans-serif';
+    sh.verts.forEach((p,i)=>{ const dx=p.x-c.x, dy=p.y-c.y, d=Math.hypot(dx,dy)||1; shapeCtx.fillText(LETTERS[i]||'', p.x+dx/d*18, p.y+dy/d*18); });
+    const drawn=new Set();
+    const labelEdge=(i,j,hl)=>{ const k=i<j?i+'_'+j:j+'_'+i; if(drawn.has(k))return; drawn.add(k); const a=sh.verts[i],b=sh.verts[j]; if(!a||!b)return; const mx=(a.x+b.x)/2,my=(a.y+b.y)/2, dx=mx-c.x,dy=my-c.y,d=Math.hypot(dx,dy)||1; shapeCtx.fillStyle=hl?HL_COL:'#9fbfd0'; shapeCtx.font=(hl?'bold ':'')+'15px "Space Mono", monospace'; shapeCtx.fillText((LETTERS[i]||'')+(LETTERS[j]||''), mx+dx/d*15, my+dy/d*15); };
+    for(const [i,j] of sh.highlight) labelEdge(i,j,true);
+    if(sh.sideLabels && sh.edges){ for(const [i,j] of sh.edges) labelEdge(i,j,false); }
+  }
+  shapeCtx.restore();
+}
+
+/* ---- voice command parsing ---- */
+function detectShape(t){
+  if(/куб/.test(t)) return 'cube';
+  if(/паралелепіпед|коробк/.test(t)) return 'box';
+  if(/тетраедр/.test(t)) return 'tetrahedron';
+  if(/піраміда|піраміду/.test(t)) return 'pyramid';
+  if(/призм/.test(t)) return 'prism';
+  if(/сфер|куля|кулю|шар/.test(t)) return 'sphere';
+  if(/циліндр/.test(t)) return 'cylinder';
+  if(/конус/.test(t)) return 'cone';
+  if(/трикутник/.test(t)) return /прямокутн/.test(t)?'right-triangle':'triangle';
+  if(/квадрат/.test(t)) return 'square';
+  if(/прямокутник/.test(t)) return 'rectangle';
+  if(/ромб/.test(t)) return 'rhombus';
+  if(/трапец/.test(t)) return 'trapezoid';
+  if(/п.?ятикутник|пентагон/.test(t)) return 'pentagon';
+  if(/шестикутник|гексагон/.test(t)) return 'hexagon';
+  if(/зірк|зорю|зоря/.test(t)) return 'star';
+  if(/еліпс|овал/.test(t)) return 'ellipse';
+  if(/кол[оуа]|круг|окружн/.test(t)) return 'circle';
+  if(/стрілк|вектор/.test(t)) return 'arrow';
+  if(/лінія|лінію|пряма|пряму|відріз/.test(t)) return 'line';
+  return null;
+}
+const NUMWORDS=[['сто вісімдесят',180],['сто двадцять',120],['дев.?яносто',90],['шістдесят',60],['сорок п.?ять',45],['сорок',40],['тридцять п.?ять',35],['тридцять',30],['двадцять п.?ять',25],['двадцять',20],['п.?ятнадцять',15],['десять',10],['сто',100],['п.?ять',5]];
+function extractNumber(t){ const m=t.match(/(\d{1,3})/); if(m) return parseInt(m[1],10); for(const [re,v] of NUMWORDS){ if(new RegExp(re).test(t)) return v; } return null; }
+const LETTERTOK={'а':0,'ей':0,'эй':0,'a':0,'бе':1,'бэ':1,'бі':1,'б':1,'b':1,'це':2,'сі':2,'ц':2,'с':2,'c':2,'де':3,'ді':3,'д':3,'d':3,'е':4,'є':4,'e':4,'еф':5,'ф':5,'f':5,'ге':6,'же':6,'g':6,'аш':7,'h':7};
+const LETTERCH={'а':0,'б':1,'ц':2,'с':2,'в':2,'д':3,'е':4,'є':4,'ф':5,'г':6};
+function extractLetters(t){
+  const out=[];
+  for(const tok of t.split(/[\s,\.]+/)){ if(tok in LETTERTOK){ out.push(LETTERTOK[tok]); continue; } if(/^[абцсвдеєфг]{2,3}$/.test(tok)){ for(const ch of tok){ if(ch in LETTERCH) out.push(LETTERCH[ch]); } } }
+  return out;
+}
+
 function handleDrawCommand(t){
-  if(/очист|стерти|зітри/.test(t)){ drawCtx.clearRect(0,0,W,H); toast('очистив полотно ✓'); return; }
+  t=t.toLowerCase();
+  if(/очист|стерти|зітри|видали все/.test(t)){ shapes=[]; activeShape=null; drawCtx.clearRect(0,0,W,H); renderShapes(); toast('очищено ✓'); return; }
   if(/розв.?яж|порахуй|обчисли/.test(t)){ solveDrawBtn.click(); return; }
-  if(/трикутник/.test(t)){ if(/прямокутн/.test(t)){ drawRightTriangle(); toast('прямокутний трикутник ✓'); } else { drawTriangle(); toast('трикутник ✓'); } return; }
-  if(/квадрат/.test(t)){ drawSquare(); toast('квадрат ✓'); return; }
-  if(/прямокутник/.test(t)){ drawRect(); toast('прямокутник ✓'); return; }
-  if(/кол[оуа]|круг|окружн/.test(t)){ drawCircle(); toast('коло ✓'); return; }
-  if(/стрілк|вектор/.test(t)){ drawArrow(); toast('стрілка ✓'); return; }
-  if(/лінія|лінію|пряма|пряму|відріз/.test(t)){ drawLine(); toast('лінія ✓'); return; }
+
+  const shp=detectShape(t);
+  if(shp){ makeShape(shp); toast(NAMES[shp]+' ✓'); return; }
+
+  const sh=activeShape;
+  if(!sh){ toast('спершу назви фігуру'); return; }
+
+  if(/віддзеркал|відобрази|дзеркал|переверн/.test(t)){ if(/вертикал|догори низом|вниз/.test(t)) sh.flipY=!sh.flipY; else sh.flipX=!sh.flipX; recompute(sh); renderShapes(); toast('віддзеркалено ✓'); return; }
+
+  if(/поверн|оберт|нахил/.test(t)){
+    let deg=extractNumber(t); if(deg==null) deg=45; const rad=deg*Math.PI/180;
+    if(is3D(sh.type)){ if(/нахил|вгору|вниз|догори|донизу/.test(t)) sh.rotX += (/вниз|донизу/.test(t)?-1:1)*rad; else sh.rotY += (/ліворуч|вліво/.test(t)?-1:1)*rad; }
+    else sh.rot += (/ліворуч|вліво|проти годинник/.test(t)?-1:1)*rad;
+    recompute(sh); renderShapes(); toast('поворот '+deg+'° ✓'); return;
+  }
+
+  if(/познач вершин|назв\w* вершин|підпиши вершин|вершини/.test(t)){ if(!sh.verts){ toast('у цієї фігури немає вершин'); return; } sh.labeled=true; recompute(sh); renderShapes(); toast('вершини: '+sh.verts.map((_,i)=>LETTERS[i]).join('')); return; }
+
+  if(/(назв|познач|підпиши)\w*\s+сторон|(назв|познач|підпиши)\w*\s+ребр/.test(t) && !/виділ/.test(t)){ if(!sh.verts){ toast('немає сторін для підпису'); return; } sh.labeled=true; sh.sideLabels=true; recompute(sh); renderShapes(); toast('сторони підписано ✓'); return; }
+
+  if(/виділ/.test(t)){
+    if(!sh.verts){ toast('у цієї фігури немає сторін'); return; }
+    const L=extractLetters(t);
+    if(L.length>=2 && L[0]<sh.verts.length && L[1]<sh.verts.length){ sh.labeled=true; const i=L[0],j=L[1],k=i<j?i+'_'+j:j+'_'+i; if(!sh.highlight.some(([a,b])=>(a<b?a+'_'+b:b+'_'+a)===k)) sh.highlight.push([i,j]); recompute(sh); renderShapes(); toast('виділено '+LETTERS[i]+LETTERS[j]+' ✓'); }
+    else toast('назви дві вершини, напр. «виділи сторону а бе»');
+    return;
+  }
+
+  if(/посун|переміст|рух|вгору|вниз|вліво|вправо|ліворуч|праворуч|догори|донизу|в центр|по центр/.test(t)){
+    const step=Math.min(W,H)*0.12; let done=false;
+    if(/в центр|по центр/.test(t)){ sh.cx=W/2; sh.cy=H/2; done=true; }
+    if(/вгору|догори|вверх/.test(t)){ sh.cy-=step; done=true; }
+    if(/вниз|донизу/.test(t)){ sh.cy+=step; done=true; }
+    if(/вправо|праворуч/.test(t)){ sh.cx+=step; done=true; }
+    if(/вліво|ліворуч/.test(t)){ sh.cx-=step; done=true; }
+    if(done){ sh.cx=Math.max(20,Math.min(W-20,sh.cx)); sh.cy=Math.max(20,Math.min(H-20,sh.cy)); recompute(sh); renderShapes(); toast('переміщено ✓'); }
+    return;
+  }
 }
 
 /* =====================================================================
    THE BRIDGE — snapshot the air-written canvas -> solver
    ===================================================================== */
 function snapshotInkImage(){
-  // 1) un-mirror (so text reads correctly, not backwards)
-  const flip=document.createElement('canvas'); flip.width=W; flip.height=H;
-  const fc=flip.getContext('2d'); fc.translate(W,0); fc.scale(-1,1); fc.drawImage(drawCanvas,0,0);
-  const src=fc.getImageData(0,0,W,H).data;
-  // 2) bounding box of ink
+  // composite both ink layers (freehand + shapes) — already in correct orientation
+  const comp=document.createElement('canvas'); comp.width=W; comp.height=H;
+  const cc=comp.getContext('2d'); cc.drawImage(drawCanvas,0,0); if(shapeCanvas) cc.drawImage(shapeCanvas,0,0);
+  const src=cc.getImageData(0,0,W,H).data;
   let minX=W,minY=H,maxX=0,maxY=0,found=false;
   for(let y=0;y<H;y++){ for(let x=0;x<W;x++){ if(src[(y*W+x)*4+3]>100){ found=true; if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; } } }
   if(!found) return null;
   const pad=Math.round(Math.max(W,H)*0.06);
   minX=Math.max(0,minX-pad); minY=Math.max(0,minY-pad); maxX=Math.min(W-1,maxX+pad); maxY=Math.min(H-1,maxY+pad);
   const cw=maxX-minX+1, ch=maxY-minY+1;
-  // 3) dark ink on white, cropped -> best for the vision model
   const out=document.createElement('canvas'); out.width=cw; out.height=ch;
   const oc=out.getContext('2d'); oc.fillStyle='#ffffff'; oc.fillRect(0,0,cw,ch);
   const img=oc.getImageData(0,0,cw,ch); const od=img.data;
@@ -699,7 +917,7 @@ else{
   rec.onerror=(e)=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){ const wasDraw=voiceMode==='drawcmd'; stopVoice(); const msg='Мікрофон недоступний (заборонено або блокує середовище). Відкрий через localhost/https і дозволь мікрофон.'; if(wasDraw&&drawVstate) drawVstate.textContent=msg; else vstate.innerHTML=msg; } };
 }
 function startVoice(mode){ if(!rec) return; if(listening) stopVoice(); voiceMode=mode; listening=true; try{ rec.start(); }catch(e){} updateVoiceBtns(); }
-function stopVoice(){ listening=false; voiceMode=null; if(rec){ try{ rec.stop(); }catch(e){} } updateVoiceBtns(); if(!vstate.innerHTML.includes('недоступн')) vstate.textContent=''; if(drawVstate&&!drawVstate.textContent.includes('недоступн')) drawVstate.innerHTML='Скажи: «намалюй трикутник», «коло», «стрілка», «квадрат»…'; }
+function stopVoice(){ listening=false; voiceMode=null; if(rec){ try{ rec.stop(); }catch(e){} } updateVoiceBtns(); if(!vstate.innerHTML.includes('недоступн')) vstate.textContent=''; if(drawVstate&&!drawVstate.textContent.includes('недоступн')) drawVstate.innerHTML='Кажи: «куб», «піраміда», «трикутник» · «поверни на 30» · «познач вершини» · «виділи сторону а бе» · «очисти»'; }
 function updateVoiceBtns(){
   dictateBtn.classList.toggle('on', voiceMode==='dictate'); commandBtn.classList.toggle('on', voiceMode==='command');
   dictateBtn.textContent=voiceMode==='dictate'?'⏹ Зупинити диктування':'🎤 Диктувати задачу';
