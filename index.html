@@ -107,6 +107,10 @@
   input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
   .clear-btn{width:100%;font-family:var(--display);font-weight:600;font-size:14px;cursor:pointer;background:transparent;color:var(--warn);border:1px solid rgba(251,113,133,.35);padding:11px;border-radius:10px}
   .clear-btn:hover{border-color:var(--warn)}
+  .draw-voice-btn{width:100%;font-family:var(--display);font-weight:600;font-size:14px;cursor:pointer;background:transparent;color:var(--accent);border:1px solid rgba(76,201,240,.35);padding:11px;border-radius:10px;transition:.12s}
+  .draw-voice-btn:hover{border-color:var(--accent)}
+  .draw-voice-btn.on{background:var(--accent);color:#06222b;border-color:var(--accent)}
+  .draw-voice-btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
   .solve-draw-btn{width:100%;font-family:var(--display);font-weight:700;font-size:15px;cursor:pointer;border:1px solid var(--gold);color:#2a1e02;background:var(--gold);padding:12px;border-radius:11px;transition:.12s;display:flex;align-items:center;justify-content:center;gap:8px}
   .solve-draw-btn:hover{box-shadow:0 10px 30px -12px var(--gold)}
   .solve-draw-btn:active{transform:translateY(1px)}
@@ -116,6 +120,13 @@
   #viewSolve .app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
   @media (max-width:900px){#viewSolve .app{grid-template-columns:1fr}}
 
+  .apikey{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px;background:rgba(76,201,240,.03)}
+  .apikey-row{display:flex;gap:8px;flex-wrap:wrap}
+  #apiKey{flex:1;min-width:180px;background:#0b0f17;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-family:var(--mono);font-size:12.5px}
+  #apiKey:focus{outline:none;border-color:var(--accent)}
+  #model{background:#0b0f17;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-family:var(--display);font-size:13px;cursor:pointer}
+  #model:focus{outline:none;border-color:var(--accent)}
+  .apikey-note{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-top:9px;line-height:1.5}
   .modes{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .chip{font-family:var(--display);font-size:13px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--muted);padding:9px 13px;border-radius:9px;display:flex;align-items:center;gap:7px;transition:.12s}
   .chip:hover{border-color:var(--accent);color:var(--ink)}
@@ -240,6 +251,8 @@
           <h3>Керування</h3>
           <div class="ctl-row"><label for="sens">Чутливість щипка</label><span class="num" id="sensNum">0.33</span></div>
           <input type="range" id="sens" min="0.20" max="0.55" step="0.01" value="0.33" />
+          <button class="draw-voice-btn" id="drawVoiceBtn">🎙 Малювати голосом</button>
+          <div class="vstate" id="drawVstate">Скажи: «намалюй трикутник», «коло», «стрілка», «квадрат»…</div>
           <button class="clear-btn" id="clearBtn">Очистити полотно</button>
           <button class="solve-draw-btn" id="solveDrawBtn">🧮 Розв'язати написане</button>
         </div>
@@ -252,6 +265,17 @@
     <div class="app">
       <div class="panel">
         <h3>Умова задачі</h3>
+        <div class="apikey">
+          <div class="apikey-row">
+            <input type="password" id="apiKey" placeholder="Anthropic API-ключ (sk-ant-…)" autocomplete="off" spellcheck="false" />
+            <select id="model">
+              <option value="claude-sonnet-5">Sonnet 5 · баланс</option>
+              <option value="claude-opus-4-8">Opus 4.8 · найсильніша</option>
+              <option value="claude-haiku-4-5-20251001">Haiku 4.5 · швидка</option>
+            </select>
+          </div>
+          <div class="apikey-note">Ключ живе лише в пам'яті вкладки й видимий у браузері — для особистого/локального використання. Для публічного сайту тримай ключ на проксі. Без ключа працює лише прев'ю в цьому чаті.</div>
+        </div>
         <div class="modes">
           <button class="chip on" id="mText">⌨️ Текст</button>
           <button class="chip" id="mPhoto">📷 Фото</button>
@@ -289,7 +313,7 @@
   </section>
 
   <footer>
-    Тут, в артефакті, Claude розв'язує задачі <code>без ключа</code>. Камера й мікрофон працюють у захищеному контексті (<code>https</code> або <code>localhost</code>); у прев'ю можуть бути недоступні — тоді текст і фото все одно діють.
+    З власним API-ключем Claude працює будь-де — локально чи на своєму сайті. Без ключа розв'язування діє лише в прев'ю цього чату. Камера й мікрофон потребують <code>https</code> або <code>localhost</code>.
   </footer>
 </div>
 
@@ -304,6 +328,7 @@ const $ = (id)=>document.getElementById(id);
 const viewDraw=$('viewDraw'), viewSolve=$('viewSolve'), tabDraw=$('tabDraw'), tabSolve=$('tabSolve');
 function setView(v){
   const draw = v==='draw';
+  if(typeof stopVoice==='function') stopVoice();
   viewDraw.classList.toggle('hidden', !draw);
   viewSolve.classList.toggle('hidden', draw);
   tabDraw.classList.toggle('on', draw);
@@ -327,6 +352,8 @@ const errOverlay=$('errOverlay'), errTitle=$('errTitle'), errDesc=$('errDesc'), 
 const handStat=$('handStat'), fpsStat=$('fpsStat'), handDot=$('handDot'), speedVal=$('speedVal');
 const modeBadge=$('modeBadge'), modeGlyph=$('modeGlyph'), modeText=$('modeText');
 const sens=$('sens'), sensNum=$('sensNum'), clearBtn=$('clearBtn'), solveDrawBtn=$('solveDrawBtn'), drawToast=$('drawToast');
+const drawVoiceBtn=$('drawVoiceBtn'), drawVstate=$('drawVstate');
+let handVisible=false, lastCursor=null;
 
 function speedColor(v){ const t=Math.min(Math.max(v,0)/CFG.MAXV,1); return `hsl(${(190-190*t).toFixed(0)},90%,58%)`; }
 
@@ -410,13 +437,14 @@ function process(results, now){
   const hands=results&&results.landmarks?results.landmarks:[];
   if(hands.length===0){
     handStat.textContent='не видно'; handDot.classList.remove('live');
-    prevPt=null; lastDraw=null; pinchState=false; setMode('none'); pushSpeed(0); drawChart(); return;
+    prevPt=null; lastDraw=null; pinchState=false; handVisible=false; setMode('none'); pushSpeed(0); drawChart(); return;
   }
   handStat.textContent='відстежую'; handDot.classList.add('live');
   const lm=hands[0];
 
   const rawX=lm[8].x*W, rawY=lm[8].y*H;
   const px=fx.filter(rawX,dt), py=fy.filter(rawY,dt); const pt={x:px,y:py};
+  handVisible=true; lastCursor=pt;
   let speed=0; if(prevPt) speed=dist(pt,prevPt)/Math.max(dt,1e-3); prevPt=pt; pushSpeed(speed);
 
   const handSize=Math.max(dist(lm[0],lm[9]),1e-4);
@@ -490,6 +518,33 @@ retryBtn.addEventListener('click',()=>{ errOverlay.classList.add('hidden'); star
 let toastTimer=null;
 function toast(msg){ drawToast.textContent=msg; drawToast.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>drawToast.classList.remove('show'),2600); }
 
+/* ---- voice-drawn shapes (placed at the fingertip if a hand is visible, else centre) ---- */
+function shapeCenter(){
+  let cx=W/2, cy=H/2;
+  if(handVisible&&lastCursor){ cx=lastCursor.x; cy=lastCursor.y; }
+  const s=Math.min(W,H)*0.16;
+  cx=Math.max(s+4,Math.min(W-s-4,cx)); cy=Math.max(s+4,Math.min(H-s-4,cy));
+  return {cx,cy,s};
+}
+function penShape(){ drawCtx.save(); drawCtx.strokeStyle='#9fe8ff'; drawCtx.lineWidth=CFG.PEN_WIDTH; drawCtx.lineCap='round'; drawCtx.lineJoin='round'; drawCtx.shadowColor='#9fe8ff'; drawCtx.shadowBlur=8; }
+function drawTriangle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx,cy-s); drawCtx.lineTo(cx-s,cy+s); drawCtx.lineTo(cx+s,cy+s); drawCtx.closePath(); drawCtx.stroke(); drawCtx.restore(); }
+function drawRightTriangle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy+s); drawCtx.lineTo(cx+s,cy+s); drawCtx.lineTo(cx-s,cy-s); drawCtx.closePath(); drawCtx.stroke(); drawCtx.restore(); }
+function drawSquare(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.strokeRect(cx-s,cy-s,2*s,2*s); drawCtx.restore(); }
+function drawRect(){ const {cx,cy,s}=shapeCenter(); const w=s*1.4,h=s*0.85; penShape(); drawCtx.strokeRect(cx-w,cy-h,2*w,2*h); drawCtx.restore(); }
+function drawCircle(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.arc(cx,cy,s,0,Math.PI*2); drawCtx.stroke(); drawCtx.restore(); }
+function drawLine(){ const {cx,cy,s}=shapeCenter(); penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy); drawCtx.lineTo(cx+s,cy); drawCtx.stroke(); drawCtx.restore(); }
+function drawArrow(){ const {cx,cy,s}=shapeCenter(); const h=s*0.4; penShape(); drawCtx.beginPath(); drawCtx.moveTo(cx-s,cy); drawCtx.lineTo(cx+s,cy); drawCtx.moveTo(cx+s,cy); drawCtx.lineTo(cx+s-h,cy-h); drawCtx.moveTo(cx+s,cy); drawCtx.lineTo(cx+s-h,cy+h); drawCtx.stroke(); drawCtx.restore(); }
+function handleDrawCommand(t){
+  if(/очист|стерти|зітри/.test(t)){ drawCtx.clearRect(0,0,W,H); toast('очистив полотно ✓'); return; }
+  if(/розв.?яж|порахуй|обчисли/.test(t)){ solveDrawBtn.click(); return; }
+  if(/трикутник/.test(t)){ if(/прямокутн/.test(t)){ drawRightTriangle(); toast('прямокутний трикутник ✓'); } else { drawTriangle(); toast('трикутник ✓'); } return; }
+  if(/квадрат/.test(t)){ drawSquare(); toast('квадрат ✓'); return; }
+  if(/прямокутник/.test(t)){ drawRect(); toast('прямокутник ✓'); return; }
+  if(/кол[оуа]|круг|окружн/.test(t)){ drawCircle(); toast('коло ✓'); return; }
+  if(/стрілк|вектор/.test(t)){ drawArrow(); toast('стрілка ✓'); return; }
+  if(/лінія|лінію|пряма|пряму|відріз/.test(t)){ drawLine(); toast('лінія ✓'); return; }
+}
+
 /* =====================================================================
    THE BRIDGE — snapshot the air-written canvas -> solver
    ===================================================================== */
@@ -531,6 +586,7 @@ const problem=$('problem'), fileInput=$('file'), thumbWrap=$('thumbWrap'), thumb
 const solveBtn=$('solveBtn'), resultEl=$('result'), readBtn=$('readBtn'), stopBtn=$('stopBtn'), copyBtn=$('copyBtn');
 const dictateBtn=$('dictateBtn'), commandBtn=$('commandBtn'), vstate=$('vstate');
 let currentImage=null, lastSolution='';
+const apiKeyEl=$('apiKey'), modelEl=$('model');
 
 const chips={ text:$('mText'), photo:$('mPhoto'), voice:$('mVoice') };
 function highlightInputChip(mode){ Object.values(chips).forEach(c=>c.classList.remove('on')); chips[mode].classList.add('on'); }
@@ -569,16 +625,31 @@ async function solve(){
   const content=[];
   if(currentImage) content.push({ type:'image', source:{ type:'base64', media_type:currentImage.mediaType, data:currentImage.base64 } });
   content.push({ type:'text', text:(text?('Задача: '+text+'\n\n'):'')+PROMPT });
+  const key=(apiKeyEl.value||'').trim();
+  let headers, reqModel, maxTok;
+  if(key){
+    // Твій ключ Anthropic — прямий виклик із браузера (для CORS потрібен заголовок dangerous-direct-browser-access)
+    headers={ 'Content-Type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' };
+    reqModel=modelEl.value; maxTok=2000;
+  } else {
+    // Без ключа: працює лише в прев'ю Claude.ai (авторизацію додає середовище)
+    headers={ 'Content-Type':'application/json' };
+    reqModel='claude-sonnet-4-6'; maxTok=1000;
+  }
   try{
-    const res=await fetch('https://api.anthropic.com/v1/messages',{ method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ model:'claude-sonnet-4-6', max_tokens:1000, messages:[{ role:'user', content }] }) });
-    if(!res.ok) throw new Error('HTTP '+res.status);
+    const res=await fetch('https://api.anthropic.com/v1/messages',{ method:'POST', headers,
+      body:JSON.stringify({ model:reqModel, max_tokens:maxTok, messages:[{ role:'user', content }] }) });
+    if(!res.ok){
+      let extra=''; try{ const j=await res.json(); extra=(j.error&&j.error.message)||''; }catch(e){}
+      if(res.status===401) throw new Error('невірний або відсутній ключ');
+      throw new Error('HTTP '+res.status+(extra?' — '+extra:''));
+    }
     const data=await res.json();
     const out=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n').trim();
     if(!out) throw new Error('порожня відповідь');
     lastSolution=out; renderSolution(out); readBtn.disabled=false; copyBtn.disabled=false;
   }catch(err){
-    resultEl.innerHTML=`<div class="r-err">Не вдалося отримати розв'язок (${err.message}). Спробуй ще раз, або перевір, що умова читабельна.</div>`;
+    resultEl.innerHTML=`<div class="r-err">Не вдалося отримати розв'язок (${err.message}). ${key?'Перевір ключ і наявність кредитів на рахунку.':'Встав свій API-ключ вище — або відкрий у прев\u2019ю чату.'}</div>`;
   }finally{ solveBtn.disabled=false; }
 }
 solveBtn.addEventListener('click', solve);
@@ -614,7 +685,7 @@ copyBtn.addEventListener('click', async ()=>{ try{ await navigator.clipboard.wri
 /* ---- voice recognition (dictate + commands) ---- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, voiceMode=null, listening=false;
-if(!SR){ dictateBtn.disabled=true; commandBtn.disabled=true; vstate.innerHTML='Цей браузер не підтримує розпізнавання мови (спробуй Chrome; на iPhone обмежено). Фото й текст працюють без голосу.'; }
+if(!SR){ dictateBtn.disabled=true; commandBtn.disabled=true; if(drawVoiceBtn){ drawVoiceBtn.disabled=true; drawVstate.textContent='Голосові команди недоступні в цьому браузері (спробуй Chrome).'; } vstate.innerHTML='Цей браузер не підтримує розпізнавання мови (спробуй Chrome; на iPhone обмежено). Фото й текст працюють без голосу.'; }
 else{
   rec=new SR(); rec.lang='uk-UA'; rec.continuous=true; rec.interimResults=true;
   rec.onresult=(e)=>{
@@ -622,19 +693,22 @@ else{
     for(let i=e.resultIndex;i<e.results.length;i++){ const tr=e.results[i][0].transcript; if(e.results[i].isFinal) finals+=tr+' '; else interim+=tr; }
     if(voiceMode==='dictate'){ if(finals) problem.value=(problem.value+' '+finals).replace(/\s+/g,' ').trim(); vstate.innerHTML=`<span class="rec-dot"></span><span class="live">диктую…</span> <span class="interim">${interim}</span>`; }
     else if(voiceMode==='command'){ vstate.innerHTML=`<span class="rec-dot"></span><span class="live">слухаю команди…</span> <span class="interim">${interim}</span>`; if(finals) handleCommand(finals.toLowerCase()); }
+    else if(voiceMode==='drawcmd'){ drawVstate.innerHTML=`<span class="rec-dot"></span><span class="live">слухаю…</span> <span class="interim">${interim}</span>`; if(finals) handleDrawCommand(finals.toLowerCase()); }
   };
   rec.onend=()=>{ if(listening){ try{ rec.start(); }catch(e){} } };
-  rec.onerror=(e)=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){ stopVoice(); vstate.innerHTML='Мікрофон недоступний (заборонено або блокує середовище). Відкрий через localhost/https і дозволь мікрофон.'; } };
+  rec.onerror=(e)=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){ const wasDraw=voiceMode==='drawcmd'; stopVoice(); const msg='Мікрофон недоступний (заборонено або блокує середовище). Відкрий через localhost/https і дозволь мікрофон.'; if(wasDraw&&drawVstate) drawVstate.textContent=msg; else vstate.innerHTML=msg; } };
 }
 function startVoice(mode){ if(!rec) return; if(listening) stopVoice(); voiceMode=mode; listening=true; try{ rec.start(); }catch(e){} updateVoiceBtns(); }
-function stopVoice(){ listening=false; voiceMode=null; if(rec){ try{ rec.stop(); }catch(e){} } updateVoiceBtns(); if(!vstate.innerHTML.includes('недоступн')) vstate.textContent=''; }
+function stopVoice(){ listening=false; voiceMode=null; if(rec){ try{ rec.stop(); }catch(e){} } updateVoiceBtns(); if(!vstate.innerHTML.includes('недоступн')) vstate.textContent=''; if(drawVstate&&!drawVstate.textContent.includes('недоступн')) drawVstate.innerHTML='Скажи: «намалюй трикутник», «коло», «стрілка», «квадрат»…'; }
 function updateVoiceBtns(){
   dictateBtn.classList.toggle('on', voiceMode==='dictate'); commandBtn.classList.toggle('on', voiceMode==='command');
   dictateBtn.textContent=voiceMode==='dictate'?'⏹ Зупинити диктування':'🎤 Диктувати задачу';
   commandBtn.textContent=voiceMode==='command'?'⏹ Вимкнути команди':'🎙 Голосові команди';
+  if(drawVoiceBtn){ drawVoiceBtn.classList.toggle('on', voiceMode==='drawcmd'); drawVoiceBtn.textContent=voiceMode==='drawcmd'?'⏹ Зупинити голос':'🎙 Малювати голосом'; }
 }
 dictateBtn.addEventListener('click',()=> voiceMode==='dictate'?stopVoice():startVoice('dictate'));
 commandBtn.addEventListener('click',()=> voiceMode==='command'?stopVoice():startVoice('command'));
+if(drawVoiceBtn) drawVoiceBtn.addEventListener('click',()=> voiceMode==='drawcmd'?stopVoice():startVoice('drawcmd'));
 function handleCommand(t){
   if(/розв.?яж|порахуй|обчисли/.test(t)) solve();
   else if(/очист|зітри|стерти/.test(t)){ problem.value=''; currentImage=null; thumbWrap.classList.remove('show'); fileInput.value=''; highlightInputChip('text'); }
